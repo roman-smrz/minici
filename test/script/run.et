@@ -829,7 +829,7 @@ test RestartCancelledJobs:
         expect from p:
             /job-enqueue $tb:first/
             /job-enqueue $tb:second/
-            /job-duplicate $tb:third done/
+            /job-duplicate $tb:third/
             /job-start $tb:first/
 
         shell on n:
@@ -845,12 +845,12 @@ test RestartCancelledJobs:
         expect from p:
             /job-enqueue $tb:first/
             /job-enqueue $tb:second/
-            /job-duplicate $tb:third done/
+            /job-duplicate $tb:third/
             /job-start $tb:first/
 
             /job-enqueue $tc:first/
             /job-enqueue $tc:second/
-            /job-duplicate $tc:third done/
+            /job-duplicate $tc:third/
             /job-start $tc:first/
 
             /job-enqueue $td:first/

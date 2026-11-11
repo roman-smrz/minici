@@ -463,13 +463,13 @@ showStatus width blink ( status, fnotes ) = case status of
     showNotes w = fitToLength w $ T.concat $ " " : map showNote fnotes
     showNote fnote = "[" <> T.pack (maybe "?" (show . tfNumber) (footnoteTerminal fnote)) <> "]"
 
-displayStatusLine :: TerminalOutput -> TerminalLine -> Text -> Text -> [ Maybe (TVar ( JobStatus JobOutput, [ OutputFootnote ] )) ] -> IO ()
+displayStatusLine :: TerminalOutput -> TerminalLine -> Text -> Text -> [ Maybe (STM ( JobStatus JobOutput, [ OutputFootnote ] )) ] -> IO ()
 displayStatusLine tout line prefix1 prefix2 statuses = do
     go "\0"
   where
     go prev = do
         ( ss, cur ) <- atomically $ do
-            sns <- mapM (sequence . fmap readTVar) statuses
+            sns <- mapM sequence statuses
             blink <- terminalBlinkStatus tout
             let cur = T.concat $ map (maybe "        " ((" " <>) . showStatus 7 blink)) sns
             when (cur == prev) retry
@@ -484,9 +484,9 @@ displayStatusLine tout line prefix1 prefix2 statuses = do
            then return ()
            else go cur
 
-waitForJobStatuses :: [ Maybe (TVar ( JobStatus a, [ OutputFootnote ] )) ] -> IO ()
+waitForJobStatuses :: [ Maybe (STM ( JobStatus a, [ OutputFootnote ] )) ] -> IO ()
 waitForJobStatuses mbstatuses = do
     let statuses = catMaybes mbstatuses
     atomically $ do
-        ss <- mapM readTVar statuses
+        ss <- sequence statuses
         when (any (not . jobStatusFinished . fst) ss) retry

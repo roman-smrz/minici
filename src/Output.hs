@@ -46,7 +46,7 @@ data OutputEvent
     | JobEnqueued JobId
     | JobStarted JobId
     | JobFinished JobId Text
-    | JobIsDuplicate JobId Text
+    | JobIsDuplicate JobId
     | JobPreviouslyFinished JobId Text
     | JobWasSkipped JobId
     | RunInterruptedByUser
@@ -122,9 +122,9 @@ outputEvent out@Output {..} = liftIO . \case
         forM_ outLogs $ \h -> outStrLn out h ("Finished " <> textJobId jid <> " (" <> status <> ")")
         forM_ outTest $ \h -> outStrLn out h ("job-finish " <> textJobId jid <> " " <> status)
 
-    JobIsDuplicate jid status -> do
-        forM_ outLogs $ \h -> outStrLn out h ("Duplicate " <> textJobId jid <> " (" <> status <> ")")
-        forM_ outTest $ \h -> outStrLn out h ("job-duplicate " <> textJobId jid <> " " <> status)
+    JobIsDuplicate jid -> do
+        forM_ outLogs $ \h -> outStrLn out h ("Duplicate " <> textJobId jid)
+        forM_ outTest $ \h -> outStrLn out h ("job-duplicate " <> textJobId jid)
 
     JobPreviouslyFinished jid status -> do
         forM_ outLogs $ \h -> outStrLn out h ("Previously finished " <> textJobId jid <> " (" <> status <> ")")
