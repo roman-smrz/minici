@@ -4,7 +4,7 @@ module Job (
     JobOutput(..),
     JobName(..), stringJobName, textJobName,
     ArtifactName(..),
-    JobStatus(..),
+    JobStatus(..), AnnotatedStatus,
     jobStatusFinished, jobStatusFailed,
     JobManager(..), newJobManager, cancelAllJobs,
     Task(..), TaskId, cancelTask,
@@ -148,7 +148,7 @@ printStatusError tout = \case
 data JobManager = JobManager
     { jmMaxRunningTasks :: Int
     , jmDataDir :: FilePath
-    , jmJobs :: TVar (Map JobId (TVar ( JobStatus JobOutput, [ OutputFootnote ] )))
+    , jmJobs :: TVar (Map JobId (TVar ManagedJobStatus))
     , jmNextTaskId :: TVar TaskId
     , jmReadyTasks :: TVar (Set TaskId)
     , jmRunningTasks :: TVar (Map TaskId ThreadId)
@@ -156,11 +156,21 @@ data JobManager = JobManager
     , jmOpenStatusUpdates :: TVar Int
     }
 
+type AnnotatedStatus = ( JobStatus JobOutput, [ OutputFootnote ] )
+
+data ManagedJobStatus = ManagedJobStatus
+    { mjsStatus :: JobStatus JobOutput
+    , mjsNotes :: [ OutputFootnote ]
+    }
+
+mjsAnnotatedStatus :: ManagedJobStatus -> AnnotatedStatus
+mjsAnnotatedStatus ManagedJobStatus {..} = ( mjsStatus, mjsNotes )
+
 data Task = Task
     { taskId :: TaskId
     , taskJob :: Job
     , taskThread :: Maybe ThreadId
-    , taskStatus :: STM ( JobStatus JobOutput, [ OutputFootnote ] )
+    , taskStatus :: STM AnnotatedStatus
     }
 
 newtype TaskId = TaskId Int
@@ -241,15 +251,21 @@ runJobs mngr@JobManager {..} tout jobs rerun = do
             ( job, tid, ) <$> case M.lookup (jobId job) managed of
                 Just origVar -> do
                     readTVar origVar >>= \case
-                        ( JobCancelled, notes ) -> do
+                        mjs@ManagedJobStatus { mjsStatus = JobCancelled } -> do
                             -- Restart previously cancelled job
-                            statusVar <- newTVar ( JobQueued, notes )
+                            statusVar <- newTVar ManagedJobStatus
+                                { mjsStatus = JobQueued
+                                , mjsNotes = mjsNotes mjs
+                                }
                             writeTVar jmJobs $ M.insert (jobId job) statusVar managed
                             return $ Right statusVar
                         _ -> do
-                            return $ Left $ readTVar origVar
+                            return $ Left $ mjsAnnotatedStatus <$> readTVar origVar
                 Nothing -> do
-                    statusVar <- newTVar ( JobQueued, [] )
+                    statusVar <- newTVar ManagedJobStatus
+                        { mjsStatus = JobQueued
+                        , mjsNotes = []
+                        }
                     writeTVar jmJobs $ M.insert (jobId job) statusVar managed
                     return $ Right statusVar
 
@@ -263,15 +279,17 @@ runJobs mngr@JobManager {..} tout jobs rerun = do
                 return Task {..}
 
             Right taskStatusVar -> do
-                let taskStatus = readTVar taskStatusVar
+                let taskStatus = mjsAnnotatedStatus <$> readTVar taskStatusVar
                 let handler e = do
-                        statusNote@( status, _ ) <- if
+                        ( status, notes ) <- if
                             | Just JobCancelledException <- fromException e -> do
                                 return ( JobCancelled, [] )
                             | otherwise -> do
                                 let err = T.pack $ displayException e
                                 ( JobError err, ) . (: []) <$> outputFootnote tout err
-                        atomically $ writeTVar taskStatusVar statusNote
+                        atomically $ do
+                            mjs <- readTVar taskStatusVar
+                            writeTVar taskStatusVar mjs { mjsStatus = status, mjsNotes = notes }
                         outputJobFinishedEvent tout taskJob status
 
                 handlerInstalled <- newEmptyMVar
@@ -284,26 +302,32 @@ runJobs mngr@JobManager {..} tout jobs rerun = do
                                 Just status | status /= JobCancelled && not (rerun (jobId taskJob) status) -> do
                                     let status' = JobPreviousStatus status
                                     notes <- printStatusError tout status
-                                    liftIO $ atomically $ writeTVar taskStatusVar ( status', notes )
+                                    liftIO $ atomically $ do
+                                        mjs <- readTVar taskStatusVar
+                                        writeTVar taskStatusVar mjs { mjsStatus = status', mjsNotes = notes }
                                     return status'
                                 mbStatus -> do
                                     when (isJust mbStatus) $ do
                                         liftIO $ removeDirectoryRecursive jdir
                                     liftIO $ outputEvent tout $ JobEnqueued (jobId taskJob)
-                                    let results' = map (\( tjob, tid, estatus ) -> ( tjob, tid, either id readTVar estatus )) results
+                                    let extractResult ( tjob, tid, estatus ) = ( tjob, tid, either id (fmap mjsAnnotatedStatus . readTVar) estatus )
+                                    let results' = map extractResult results
                                     uses <- waitForUsedArtifacts taskJob results' taskStatusVar
                                     runManagedJob mngr taskId (return JobCancelled) $ do
-                                        liftIO $ atomically $ writeTVar taskStatusVar ( JobRunning, [] )
+                                        liftIO $ atomically $ do
+                                            mjs <- readTVar taskStatusVar
+                                            writeTVar taskStatusVar $ mjs { mjsStatus = JobRunning, mjsNotes = [] }
                                         liftIO $ outputEvent tout $ JobStarted (jobId taskJob)
                                         prepareJob jmDataDir taskJob $ \checkoutPath -> do
-                                            updateStatusFile mngr jdir taskStatusVar
+                                            updateStatusFile mngr jdir $ mjsStatus <$> readTVar taskStatusVar
                                             JobDone <$> runJob taskJob uses checkoutPath jdir
 
                         let finalStatus = either id id res
                         rnotes <- either (printStatusError tout) (const $ return []) res
                         atomically $ do
-                            ( _, notes ) <- readTVar taskStatusVar
-                            writeTVar taskStatusVar ( finalStatus, notes ++ rnotes )
+                            mjs <- readTVar taskStatusVar
+                            writeTVar taskStatusVar mjs
+                                { mjsStatus = finalStatus, mjsNotes = mjsNotes mjs ++ rnotes }
                         outputJobFinishedEvent tout taskJob finalStatus
                 takeMVar handlerInstalled
                 return Task {..}
@@ -317,11 +341,11 @@ waitForRemainingTasks JobManager {..} = do
 waitForUsedArtifacts
     :: (MonadIO m, MonadError (JobStatus JobOutput) m)
     => Job
-    -> [ ( Job, TaskId, STM ( JobStatus JobOutput, [ OutputFootnote ] ) ) ]
-    -> TVar ( JobStatus JobOutput, [ OutputFootnote ] )
+    -> [ ( Job, TaskId, STM AnnotatedStatus ) ]
+    -> TVar ManagedJobStatus
     -> m [ ( ArtifactSpec Evaluated, ArtifactOutput ) ]
 waitForUsedArtifacts job results outVar = do
-    origState <- liftIO $ atomically $ readTVar outVar
+    ( origStatus, origNotes ) <- liftIO $ atomically $ mjsAnnotatedStatus <$> readTVar outVar
     let ( selfSpecs, artSpecs ) = partition ((jobId job ==) . fst) $ jobRequiredArtifacts job
 
     forM_ selfSpecs $ \( _, artName@(ArtifactName tname) ) -> do
@@ -340,7 +364,10 @@ waitForUsedArtifacts job results outVar = do
                 when (Just (map fst ustatuses) == prev) retry
                 let remains = map (fromMaybe (JobName "?") . lastJobNameId . fst . snd) $
                         filter (not . jobStatusFinished . fst . fst) ustatuses
-                writeTVar outVar $ if null remains then origState else ( JobWaiting remains, [] )
+                mjs <- readTVar outVar
+                writeTVar outVar $ if null remains
+                    then mjs { mjsStatus = origStatus, mjsNotes = origNotes }
+                    else mjs { mjsStatus = JobWaiting remains, mjsNotes = [] }
                 return ustatuses
             if all (jobStatusFinished . fst . fst) ustatuses
                then return ustatuses
@@ -375,14 +402,14 @@ readStatusFile job jdir = do
                 { outArtifacts = artifacts
                 }
 
-updateStatusFile :: MonadIO m => JobManager -> FilePath -> TVar ( JobStatus JobOutput, [ OutputFootnote ] ) -> m ()
-updateStatusFile JobManager {..} jdir outVar = liftIO $ do
+updateStatusFile :: MonadIO m => JobManager -> FilePath -> STM (JobStatus JobOutput) -> m ()
+updateStatusFile JobManager {..} jdir getStatus = liftIO $ do
     atomically $ writeTVar jmOpenStatusUpdates . (+ 1) =<< readTVar jmOpenStatusUpdates
     void $ forkIO $ loop Nothing
   where
     loop prev = do
         status <- atomically $ do
-            ( status, _ ) <- readTVar outVar
+            status <- getStatus
             when (Just status == prev) retry
             return status
         T.writeFile (jdir </> "status") $ textJobStatus status <> "\n" <> textJobStatusDetails status
