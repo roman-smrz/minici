@@ -1,0 +1,14 @@
+job background_success:
+  checkout: null
+  shell: |
+    echo $$
+    sleep infinity &
+    echo $!
+
+job background_failure:
+  checkout: null
+  shell: |
+    echo $$
+    sleep infinity &
+    echo $!
+    false

@@ -1,0 +1,7 @@
+job forever:
+  checkout: null
+  shell: |
+    echo $$
+    sleep infinity &
+    echo $!
+    wait
