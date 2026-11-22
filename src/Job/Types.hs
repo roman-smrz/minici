@@ -143,6 +143,9 @@ textJobIdPart = \case
 textJobId :: JobId -> Text
 textJobId (JobId ids) = T.intercalate ":" $ map textJobIdPart ids
 
+textJobSetId :: JobSetId -> Text
+textJobSetId (JobSetId ids) = T.intercalate ":" $ map textJobIdPart ids
+
 parseJobRef :: Text -> JobRef
 parseJobRef = JobRef . parseJobRefParts
 

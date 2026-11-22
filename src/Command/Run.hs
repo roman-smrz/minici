@@ -174,7 +174,7 @@ argumentJobSource names = do
             Nothing -> tfail $ "job ‘" <> textJobName name <> "’ not found"
 
     jset <- cmdEvalWith (\ei -> ei { eiCurrentIdRev = cidPart ++ eiCurrentIdRev ei }) $ do
-        evalJobSetSelected names (map (( Nothing , ) . RepoRefTree) jobtree) JobSet
+        evalJobSetSelected names (map (( Nothing , ) . RepoRefCommit) $ maybeToList jcommit) JobSet
             { jobsetId = ()
             , jobsetConfig = Just config
             , jobsetCommit = jcommit
@@ -229,23 +229,20 @@ watchExpressionSource expr = do
                         }
                 dset <- loadJobSetFromRoot root commit
                 let fset err = JobSet
-                        { jobsetId = JobSetId $ reverse $ eiCurrentIdRev einput
+                        { jobsetId = JobSetId $ reverse $
+                            JobIdRepo Nothing (JobIdCommit (commitId commit)) : eiCurrentIdRev einputBase
                         , jobsetConfig = Nothing
                         , jobsetCommit = Just commit
                         , jobsetExplicitlyRequested = []
                         , jobsetJobsEither = Left $ T.unpack $ textEvalError err
                         }
                 jsiJobSet <- fmap (either fset id) $ flip runEval einput $
-                    evalJobSet [ ( Nothing, RepoRefTree tree ) ] dset
+                    evalJobSet [ ( Nothing, RepoRefCommit commit ) ] dset
                 jsiCancelAction <- Just <$> newEmptyMVar
                 return JobSourceItem {..}
 
             obsolete <- getAddedRangeCommits repo cur prev
-            obsoleteIds <- forM obsolete $ \commit -> do
-                tree <- getCommitTree commit
-                return $ JobSetId $ JobIdRepo Nothing (JobIdTree (treeSubdir tree) (treeId tree)) : eiCurrentIdRev einputBase
-
-            let ( cancel, keep ) = span ((`elem` obsoleteIds) . jobsetId . jsiJobSet) running
+            let ( cancel, keep ) = partition (maybe False (`elem` obsolete) . jobsetCommit . jsiJobSet) running
             mapM_ (mapM_ (join . readMVar) . jsiCancelAction) cancel
 
             nextvar <- newEmptyTMVarIO

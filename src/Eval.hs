@@ -307,7 +307,7 @@ evalJobSetSelected selected revisionOverrides decl = do
 
     let explicit = mapMaybe (\name -> jobId <$> find ((name ==) . jobName) (either (const []) id jobs)) $ jobsetExplicitlyRequested decl
     return JobSet
-        { jobsetId = JobSetId $ reverse $ reverse addedRepoIds ++ eiCurrentIdRev
+        { jobsetId = JobSetId $ reverse $ reverse addedRepoIds ++ map promoteTreeToCommit eiCurrentIdRev
         , jobsetConfig = jobsetConfig decl
         , jobsetCommit = jobsetCommit decl
         , jobsetExplicitlyRequested = explicit
@@ -315,6 +315,17 @@ evalJobSetSelected selected revisionOverrides decl = do
         }
   where
     handleToEither = flip catchError (return . Left . T.unpack . textEvalError) . fmap Right
+    promoteTreeToCommit = \case
+        x@(JobIdRepo Nothing (JobIdTree {})) ->
+            case lookup Nothing revisionOverrides of
+                Just (RepoRefCommit commit) ->
+                    JobIdRepo Nothing (JobIdCommit (commitId commit))
+
+                Just (RepoRefTag commit tag) ->
+                    JobIdRepo Nothing (JobIdTag (commitId commit) (tagId tag))
+
+                _ -> x
+        x -> x
 
 evalRepo :: Maybe RepoName -> Eval Repo
 evalRepo Nothing = asks eiContainingRepo >>= \case
