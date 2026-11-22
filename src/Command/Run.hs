@@ -269,39 +269,9 @@ watchBranchSource branch = do
 
 watchTagSource :: Pattern -> CommandExec JobSource
 watchTagSource pat = do
-    root <- getJobRoot
-    chan <- watchTags =<< getDefaultRepo
-    einputBase <- getEvalInput
-
-    let go tmvar = do
-            tag <- atomically $ readTChan chan
-            if match pat $ T.unpack $ tagTag tag
-              then do
-                tree <- getCommitTree $ tagObject tag
-                let einput = einputBase
-                        { eiCurrentIdRev = JobIdRepo Nothing (JobIdTree (treeSubdir tree) (treeId tree)) : eiCurrentIdRev einputBase
-                        }
-                dset <- loadJobSetFromRoot root (tagObject tag)
-                let fset err = JobSet
-                        { jobsetId = JobSetId $ reverse $ eiCurrentIdRev einput
-                        , jobsetConfig = Nothing
-                        , jobsetCommit = Just $ tagObject tag
-                        , jobsetExplicitlyRequested = []
-                        , jobsetJobsEither = Left $ T.unpack $ textEvalError err
-                        }
-                jsiJobSet <- fmap (either fset id) $ flip runEval einput $
-                    evalJobSet [ ( Nothing, RepoRefTree tree ) ] dset
-                let jsiCancelAction = Nothing
-                nextvar <- newEmptyTMVarIO
-                atomically $ putTMVar tmvar $ Just ( [ JobSourceItem {..} ], JobSource nextvar )
-                go nextvar
-              else do
-                go tmvar
-
-    liftIO $ do
-        tmvar <- newEmptyTMVarIO
-        void $ forkIO $ go tmvar
-        return $ JobSource tmvar
+    repo <- getDefaultRepo
+    expr <- evaluateDeclaredRange repo $ WatchedTagsExpression (TagPattern pat True)
+    watchExpressionSource expr
 
 cmdRun :: RunCommand -> CommandExec ()
 cmdRun (RunCommand RunOptions {..} args) = do

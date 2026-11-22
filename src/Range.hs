@@ -3,6 +3,7 @@ module Range (
     StaticRef',
     WatchedRef(..),
     WatchedRef',
+    TagPattern(..),
 
     RevisionExpression'(..), RevisionExpression, DeclaredRevisionExpression,
     RangeExpression'(..), RangeExpression, DeclaredRangeExpression,
