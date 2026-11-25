@@ -489,7 +489,8 @@ readCommittedFile Tree {..} path = do
 pushToBranch :: (MonadIO m, MonadFail m) => Branch -> Commit -> m ()
 pushToBranch Branch {..} Commit {..} = do
     when (not $ gitWritable branchRepo) $ do
-        fail $ "repo ‘" <> gitDir branchRepo <> "’ is not writable"
+        -- throw IO exception to generate JobError instead of JobFailed
+        liftIO $ fail $ "repo ‘" <> gitDir branchRepo <> "’ is not writable"
     join $ liftIO $
         withMVar (gitLock branchRepo) $ \_ ->
         withMVar (gitLock commitRepo) $ \_ -> do
