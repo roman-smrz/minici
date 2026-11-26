@@ -9,10 +9,10 @@ repo target_repo_ro:
 
 job push_job:
   push:
-    - source: source_repo.commit
-      destination: target_repo.branch("master")
+    - commit: source_repo.commit
+      to: target_repo.branch("master")
 
 job push_job_ro:
   push:
-    - source: source_repo.commit
-      destination: target_repo_ro.branch("master")
+    - commit: source_repo.commit
+      to: target_repo_ro.branch("master")

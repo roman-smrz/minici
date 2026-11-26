@@ -169,13 +169,13 @@ parsePublish ownName = withSeq "Publish list" $ mapM $
 parsePush :: Node Pos -> Parser [ JobPush Declared ]
 parsePush = withSeq "Push list" $ mapM $
     withMap "Push specification" $ \m -> do
-        source <- m .: "source"
+        source <- m .: "commit"
         jpushSource <- case T.split (== '.') source of
             [ repo, sel ]
                 | sel == "commit"
                 -> return $ currentCommitExpr (RepoName repo)
             _ -> mzero
-        destination <- m .: "destination"
+        destination <- m .: "to"
         jpushDestination <- case T.split (== '.') destination of
             [ repo, sel ]
                 | [ fn, bname, fn' ] <- T.split (== '"') sel
