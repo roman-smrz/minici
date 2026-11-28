@@ -1,12 +1,22 @@
 # Revision history for MiniCI
 
+## 0.1.10 -- 2026-11-28
+
+* Added flexible expressions to select or watch commit ranges and tags.
+* No longer relevant jobs (e.g. after not-fast-forward branch move) are automatically cancelled.
+* Colon `:` is now accepted and preferred as job ID separator.
+* Single file (blob) is supported as a subtree in repo checkout.
+* Make sure to terminate processes started by task recipe after it finishes.
+* Added job section to push commits to another repository.
+* Support compilation with GHC 9.14.
+
 ## 0.1.9 -- 2025-12-29
 
-* Reuse job status and artifacts from previous runs
-* Added `--rerun-*` command-line options to configure which jobs should be rerun
-* Job section to publish artifacts to specified destination
-* Accept literal text block for the `shell` section
-* Prepare used artifacts for the `shell` command
+* Job status and artifacts from previous runs are now reused.
+* Added `--rerun-*` command-line options to configure which jobs should be rerun.
+* Added job section to publish artifacts to specified destination.
+* Literal text block is now accepted for the `shell` section.
+* Used artifacts are now prepared for the `shell` command.
 
 ## 0.1.8 -- 2025-07-06
 
